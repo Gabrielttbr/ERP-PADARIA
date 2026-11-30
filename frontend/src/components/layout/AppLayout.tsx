@@ -10,6 +10,7 @@ const PAGE_NAMES: Record<string, string> = {
   '/pdv':           'PDV',
   '/dashboard':     'Dashboard',
   '/estoque':       'Estoque',
+  '/estoque/catalogo': 'Catálogo de produtos',
   '/caixa':         'Caixa',
   '/relatorios':    'Relatórios',
   '/auditoria':     'Auditoria',

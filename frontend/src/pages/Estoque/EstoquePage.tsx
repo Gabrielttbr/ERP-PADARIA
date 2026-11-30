@@ -5,6 +5,7 @@ import { api } from '@/config/api'
 import { formatBRL } from '@/utils/currency'
 import { useCurrencyInput } from '@/hooks/useCurrencyInput'
 import ImportarExcelModal from './ImportarExcelModal'
+import { Link } from 'react-router-dom'
 import { mensagemErro } from '@/utils/erro'
 
 interface Produto {
@@ -645,6 +646,16 @@ export default function EstoquePage() {
           >
             Importar Excel
           </button>
+          <Link
+            to="/estoque/catalogo"
+            className="text-sm font-medium px-3 py-2 rounded-xl transition-colors whitespace-nowrap"
+            style={{ color: 'var(--clr-text)', background: 'var(--clr-surface)', border: '1px solid var(--clr-border)' }}
+            onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = 'var(--clr-green-pale)'}
+            onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = 'var(--clr-surface)'}
+            title="Cadastrar produtos a partir do catálogo de referência"
+          >
+            Catálogo de produtos
+          </Link>
           <button onClick={abrirNovo} className="btn-action whitespace-nowrap" title="Atalho: F2">
             + Novo Produto
           </button>
