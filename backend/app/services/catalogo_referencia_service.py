@@ -5,8 +5,10 @@
   só quando o arquivo mudou (hash). Nunca toca em `produtos`.
 - `listar` / `listar_categorias`: a busca que o cliente usa na tela.
 - `aplicar`: os itens em que o cliente digitou preço viram `Produto` (ou, se o
-  código de barras já existe, só atualiza o preço). Estoque nunca é alterado;
-  produto novo nasce com estoque 0. `confirmar=False` = prévia (rollback).
+  código de barras já existe, só atualiza o preço). O estoque de produto já
+  cadastrado nunca é alterado; produto novo nasce com o estoque informado ou,
+  por padrão, 999999 (o cliente não controla estoque desses itens).
+  `confirmar=False` = prévia (rollback). Máximo de LIMITE_CARRINHO itens por vez.
 """
 import csv
 import hashlib
@@ -30,6 +32,9 @@ PASTA_DADOS = Path(__file__).resolve().parent.parent / "data"
 ORIGEM_PADRAO = "hirota"
 _UNIDADES = {"UN": "un", "KG": "kg", "G": "g", "L": "l", "ML": "ml", "PCT": "pct"}
 _LOTE = 500
+LIMITE_CARRINHO = 100
+ESTOQUE_PADRAO = Decimal("999999")
+_ESTOQUE_MAXIMO = Decimal("9999999")  # Numeric(10,3)
 
 
 # ── Carga (boot) ────────────────────────────────────────────────────────────────
@@ -202,6 +207,7 @@ class ItemAplicar:
     codigo_barras: str
     preco_venda: Optional[Decimal]
     preco_custo: Optional[Decimal] = None
+    estoque: Optional[Decimal] = None
 
 
 @dataclass
@@ -274,6 +280,10 @@ async def aplicar(
             resumo.com_erro += 1
             resumo.detalhes.append(ResultadoItem(codigo, nome, "erro", "Preço de custo não pode ser negativo."))
             continue
+        if item.estoque is not None and not (0 <= item.estoque <= _ESTOQUE_MAXIMO):
+            resumo.com_erro += 1
+            resumo.detalhes.append(ResultadoItem(codigo, nome, "erro", "Estoque deve estar entre 0 e 9.999.999."))
+            continue
 
         if produto is not None:
             anterior = produto.preco_venda
@@ -309,7 +319,8 @@ async def aplicar(
             unidade_medida=ref.unidade_medida,
             preco_custo=item.preco_custo if item.preco_custo is not None else Decimal("0.00"),
             preco_venda=item.preco_venda,
-            estoque_atual=Decimal("0.000"), estoque_minimo=Decimal("0.000"),
+            estoque_atual=item.estoque if item.estoque is not None else ESTOQUE_PADRAO,
+            estoque_minimo=Decimal("0.000"),
             imagem_url=ref.imagem_url, ativo=True, created_at=now, updated_at=now,
         ))
         resumo.criados += 1

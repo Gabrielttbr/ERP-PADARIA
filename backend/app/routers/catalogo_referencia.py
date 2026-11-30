@@ -47,6 +47,6 @@ async def aplicar_catalogo(
     db: AsyncSession = Depends(get_db),
     current_user: Usuario = Depends(require_estoque),
 ):
-    itens = [svc.ItemAplicar(i.codigo_barras, i.preco_venda, i.preco_custo) for i in payload.itens]
+    itens = [svc.ItemAplicar(i.codigo_barras, i.preco_venda, i.preco_custo, i.estoque) for i in payload.itens]
     resumo = await svc.aplicar(db, itens, confirmar=confirmar)
     return ResumoAplicarRead(**asdict(resumo))

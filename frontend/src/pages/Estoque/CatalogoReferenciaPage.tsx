@@ -34,7 +34,7 @@ interface PaginaCatalogo {
 
 interface CategoriaCatalogo { nome: string; total: number }
 
-interface Rascunho { preco_venda: number; preco_custo?: number; nome: string }
+interface Rascunho { preco_venda: number; preco_custo?: number; estoque?: number; nome: string }
 
 interface ResultadoItem {
   codigo_barras: string
@@ -55,6 +55,10 @@ interface ResumoAplicar {
 }
 
 const STORAGE_KEY = 'catalogo-referencia:rascunho'
+/** Máximo de produtos por carrinho (o backend recusa acima disso). */
+const LIMITE_CARRINHO = 100
+/** Estoque padrão de produto novo: o cliente não controla estoque desses itens. */
+const ESTOQUE_PADRAO = 999999
 const POR_PAGINA = 50
 
 function carregarRascunho(): Record<string, Rascunho> {
@@ -176,16 +180,36 @@ export default function CatalogoReferenciaPage() {
     if (/^\d+$/.test(valor)) setFocarPrimeiro(true)
   }
 
-  const voltarParaBusca = () => {
+  /** Enter no preço: o produto vai pro carrinho e a busca é limpa para o próximo. */
+  const adicionarAoCarrinho = (item: ItemCatalogo) => {
+    if (!(rascunho[item.codigo_barras]?.preco_venda > 0)) {
+      toast.error('Digite o seu preço antes de adicionar.', { id: 'sem-preco' })
+      return
+    }
+    toast.success(`${item.nome} no carrinho (${noCarrinho(rascunho)}/${LIMITE_CARRINHO})`, { id: 'add-carrinho', duration: 1500 })
+    setBuscaDigitada('')
+    setBusca('')
+    setPagina(1)
     buscaRef.current?.focus()
-    buscaRef.current?.select()
   }
 
-  const setPreco = (item: ItemCatalogo, campo: 'preco_venda' | 'preco_custo', valor?: number) => {
+  const noCarrinho = (r: Record<string, Rascunho>) => Object.values(r).filter(v => v.preco_venda > 0).length
+
+  const setCampo = (item: ItemCatalogo, campo: 'preco_venda' | 'preco_custo' | 'estoque', valor?: number) => {
+    const atual = rascunho[item.codigo_barras]
+    const entrandoNoCarrinho = campo === 'preco_venda' && !!valor && !(atual?.preco_venda > 0)
+    if (entrandoNoCarrinho && noCarrinho(rascunho) >= LIMITE_CARRINHO) {
+      toast.error(
+        `O carrinho já tem ${LIMITE_CARRINHO} produtos (o máximo). Cadastre esses primeiro em "Revisar e cadastrar" e depois continue.`,
+        { id: 'limite-carrinho', duration: 6000 }
+      )
+      return
+    }
     setRascunho(r => {
       const atual = r[item.codigo_barras]
-      const novo: Rascunho = { ...(atual ?? { nome: item.nome, preco_venda: 0 }), [campo]: valor ?? 0 }
-      if (!novo.preco_venda && !novo.preco_custo) {
+      const novo: Rascunho = { ...(atual ?? { nome: item.nome, preco_venda: 0 }), [campo]: valor }
+      if (!novo.preco_venda) novo.preco_venda = 0
+      if (!novo.preco_venda && !novo.preco_custo && novo.estoque === undefined) {
         const resto = { ...r }
         delete resto[item.codigo_barras]
         return resto
@@ -202,6 +226,7 @@ export default function CatalogoReferenciaPage() {
   const payload = () => ({
     itens: pendentes.map(([codigo_barras, v]) => ({
       codigo_barras, preco_venda: v.preco_venda, preco_custo: v.preco_custo || null,
+      estoque: v.estoque ?? ESTOQUE_PADRAO,
     })),
   })
 
@@ -245,7 +270,7 @@ export default function CatalogoReferenciaPage() {
           </Link>
           <h1 className="text-xl font-bold mt-1" style={{ color: 'var(--clr-text)' }}>Catálogo de produtos</h1>
           <p className="text-sm mt-0.5 max-w-2xl" style={{ color: 'var(--clr-text-muted)' }}>
-            Busque pelo nome ou bipe o código de barras, digite <strong>o seu preço</strong> e cadastre.
+            Busque pelo nome ou bipe o código de barras, digite <strong>o seu preço</strong> e aperte Enter para pôr no carrinho (até {LIMITE_CARRINHO} por vez).
             Só entram os produtos em que você colocar preço. O preço de referência é só uma base.
           </p>
         </div>
@@ -304,15 +329,16 @@ export default function CatalogoReferenciaPage() {
               <th className={`${th} text-right`}>Referência</th>
               <th className={`${th} text-right`}>Preço atual</th>
               {mostrarCusto && <th className={`${th} text-right`}>Custo</th>}
+              <th className={`${th} text-right`}>Estoque</th>
               <th className={`${th} text-right`}>Seu preço</th>
             </tr>
           </thead>
           <tbody>
             {isLoading && (
-              <tr><td colSpan={7} className="px-4 py-10 text-center" style={{ color: 'var(--clr-text-muted)' }}>Carregando catálogo...</td></tr>
+              <tr><td colSpan={9} className="px-4 py-10 text-center" style={{ color: 'var(--clr-text-muted)' }}>Carregando catálogo...</td></tr>
             )}
             {!isLoading && itens.length === 0 && (
-              <tr><td colSpan={7} className="px-4 py-10 text-center" style={{ color: 'var(--clr-text-muted)' }}>Nenhum produto encontrado.</td></tr>
+              <tr><td colSpan={9} className="px-4 py-10 text-center" style={{ color: 'var(--clr-text-muted)' }}>Nenhum produto encontrado.</td></tr>
             )}
             {itens.map((item, i) => {
               const r = rascunho[item.codigo_barras]
@@ -357,18 +383,37 @@ export default function CatalogoReferenciaPage() {
                     <td className="px-3 py-2 text-right">
                       <PrecoInput
                         valor={r?.preco_custo}
-                        onChange={v => setPreco(item, 'preco_custo', v)}
+                        onChange={v => setCampo(item, 'preco_custo', v)}
                         onEnter={() => precoRefs.current[item.codigo_barras]?.focus()}
                       />
                     </td>
                   )}
                   <td className="px-3 py-2 text-right">
+                    {item.ja_cadastrado ? (
+                      <span className="text-xs" style={{ color: 'var(--clr-text-muted)' }} title="O estoque de produto já cadastrado não é alterado por aqui">
+                        mantém
+                      </span>
+                    ) : (
+                      <input
+                        type="number"
+                        min={0}
+                        max={9999999}
+                        step={item.unidade_medida === 'un' ? 1 : 0.001}
+                        value={r?.estoque ?? ESTOQUE_PADRAO}
+                        onChange={e => setCampo(item, 'estoque', e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)))}
+                        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); precoRefs.current[item.codigo_barras]?.focus() } }}
+                        className="input w-28 text-right font-mono text-sm"
+                        title="Padrão 999999 (sem controle de estoque). Altere se quiser."
+                      />
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right">
                     <PrecoInput
                       valor={r?.preco_venda}
                       destaque={comPreco}
                       inputRef={el => { precoRefs.current[item.codigo_barras] = el }}
-                      onChange={v => setPreco(item, 'preco_venda', v)}
-                      onEnter={voltarParaBusca}
+                      onChange={v => setCampo(item, 'preco_venda', v)}
+                      onEnter={() => adicionarAoCarrinho(item)}
                     />
                   </td>
                 </tr>
@@ -408,7 +453,10 @@ export default function CatalogoReferenciaPage() {
           style={{ background: 'var(--clr-surface)', border: '1px solid var(--clr-border)' }}
         >
           <span className="text-sm font-semibold" style={{ color: 'var(--clr-text)' }}>
-            {pendentes.length} produto{pendentes.length !== 1 ? 's' : ''} com preço
+            {pendentes.length}/{LIMITE_CARRINHO} no carrinho
+            {pendentes.length >= LIMITE_CARRINHO && (
+              <span className="ml-2 text-xs font-semibold" style={{ color: 'var(--clr-danger)' }}>limite atingido</span>
+            )}
           </span>
           <button onClick={limparRascunho} className="text-xs font-semibold" style={{ color: 'var(--clr-danger)' }}>
             Descartar
@@ -453,7 +501,7 @@ export default function CatalogoReferenciaPage() {
                 </p>
               )}
               <p className="text-xs" style={{ color: 'var(--clr-text-muted)' }}>
-                Produtos novos entram com estoque 0. A quantidade em estoque dos que já existem não é alterada.
+                Produtos novos entram com o estoque informado (padrão 999999). A quantidade em estoque dos que já existem não é alterada.
               </p>
 
               <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--clr-border)' }}>

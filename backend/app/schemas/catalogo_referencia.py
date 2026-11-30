@@ -3,6 +3,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from app.services.catalogo_referencia_service import LIMITE_CARRINHO
+
 
 class ItemCatalogoRead(BaseModel):
     codigo_barras: str
@@ -33,10 +35,11 @@ class ItemAplicarIn(BaseModel):
     codigo_barras: str = Field(..., min_length=1, max_length=50)
     preco_venda: Decimal
     preco_custo: Optional[Decimal] = None
+    estoque: Optional[Decimal] = None
 
 
 class AplicarIn(BaseModel):
-    itens: list[ItemAplicarIn] = Field(..., max_length=5000)
+    itens: list[ItemAplicarIn] = Field(..., max_length=LIMITE_CARRINHO)
 
 
 class ResultadoItemRead(BaseModel):

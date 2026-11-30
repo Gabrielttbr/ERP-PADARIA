@@ -12,6 +12,9 @@ from app.services.catalogo_referencia_service import (
     sincronizar_catalogo_referencia,
 )
 from tests.factories import criar_produto
+from app.schemas.catalogo_referencia import AplicarIn
+import pytest
+from pydantic import ValidationError
 
 CSV = (
     "﻿codigo_barras,nome,categoria,unidade,preco_referencia,imagem_url\n"
@@ -93,7 +96,7 @@ async def test_aplicar_cria_produto_com_estoque_zero_e_categoria_nova(db):
     assert prod.nome == "Sagu Dr Oetker 250g Morango"
     assert prod.preco_venda == Decimal("17.50")
     assert prod.preco_custo == Decimal("12.00")
-    assert prod.estoque_atual == Decimal("0.000")
+    assert prod.estoque_atual == Decimal("999999")  # padrão: cliente não controla estoque
     assert prod.imagem_url == "http://img/1.jpg"
     assert (await db.execute(select(func.count()).select_from(Produto))).scalar_one() == 1
 
@@ -149,3 +152,29 @@ async def test_previa_nao_grava_nada(db):
     assert resumo.criados == 1
     assert (await db.execute(select(func.count()).select_from(Produto))).scalar_one() == 0
     assert (await db.execute(select(func.count()).select_from(Categoria))).scalar_one() == 0
+
+
+async def test_aplicar_usa_estoque_informado_e_nao_mexe_no_estoque_do_existente(db):
+    await carregar_catalogo(db, CSV, "hirota")
+    p = await criar_produto(db, preco_venda="1.20", estoque="42.000", nome="Pão da Casa")
+    p.codigo_barras = "789000000001"
+    await db.flush()
+
+    resumo = await aplicar(db, [
+        ItemAplicar("7891048064023", Decimal("17.50"), None, Decimal("12")),
+        ItemAplicar("789000000001", Decimal("1.50"), None, Decimal("5")),
+        ItemAplicar("00047845", Decimal("29.90"), None, Decimal("-1")),
+    ], confirmar=True)
+
+    assert (resumo.criados, resumo.atualizados, resumo.com_erro) == (1, 1, 1)
+    novo = (await db.execute(select(Produto).where(Produto.codigo_barras == "7891048064023"))).scalar_one()
+    assert novo.estoque_atual == Decimal("12")
+    await db.refresh(p)
+    assert p.estoque_atual == Decimal("42.000")
+
+
+def test_carrinho_aceita_no_maximo_100_itens():
+    item = {"codigo_barras": "1", "preco_venda": "1.00"}
+    AplicarIn(itens=[item] * 100)
+    with pytest.raises(ValidationError):
+        AplicarIn(itens=[item] * 101)
