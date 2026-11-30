@@ -8,6 +8,8 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 ## [Não lançado]
 
+## [1.6.0] — 2026-11-30
+
 ### Added
 - **Catálogo de produtos (Estoque → Catálogo de produtos)**: cerca de 10 mil
   produtos de mercado (nome, código de barras, categoria, unidade e foto) já
