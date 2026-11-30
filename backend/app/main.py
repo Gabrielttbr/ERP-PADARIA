@@ -1,3 +1,4 @@
+import logging
 import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
@@ -11,6 +12,7 @@ from app.database import engine, AsyncSessionLocal
 from app.migrations import aplicar_migracoes_aditivas, garantir_tabelas_novas
 from app.services.produto_diverso import garantir_produto_diverso
 from app.services.licenca_service import garantir_registro, situacao_em_cache
+from app.services.catalogo_referencia_service import sincronizar_catalogo_referencia
 from app.routers import (
     auth,
     usuarios,
@@ -29,6 +31,7 @@ from app.routers import (
     clientes,
     financeiro,
     licenca,
+    catalogo_referencia,
 )
 
 settings = get_settings()
@@ -54,12 +57,20 @@ async def lifespan(app: FastAPI):
         await garantir_produto_diverso(db)
         await garantir_registro(db)
         await db.commit()
+    # Catálogo de referência (Hirota): só recarrega quando o CSV embarcado muda.
+    # Falha aqui não pode derrubar o sistema — o catálogo é só consulta.
+    try:
+        async with AsyncSessionLocal() as db:
+            await sincronizar_catalogo_referencia(db)
+            await db.commit()
+    except Exception:
+        logging.getLogger(__name__).exception("Falha ao carregar o catálogo de referência")
     yield
 
 
 app = FastAPI(
     title=settings.app_name,
-    version="1.5.4",
+    version="1.6.0",
     docs_url="/api/docs" if settings.app_debug else None,
     redoc_url="/api/redoc" if settings.app_debug else None,
     openapi_url="/api/openapi.json" if settings.app_debug else None,
@@ -120,6 +131,7 @@ app.include_router(super_admin.router,  prefix=f"{PREFIX}/super-admin", tags=["S
 app.include_router(clientes.router,     prefix=f"{PREFIX}/clientes",    tags=["Clientes"])
 app.include_router(financeiro.router,   prefix=f"{PREFIX}/financeiro",  tags=["Financeiro"])
 app.include_router(licenca.router,      prefix=f"{PREFIX}/licenca",     tags=["Chave de acesso"])
+app.include_router(catalogo_referencia.router, prefix=f"{PREFIX}/catalogo-referencia", tags=["Catálogo de referência"])
 
 
 @app.get("/api/health")

@@ -10,6 +10,7 @@ from app.models.configuracao import ConfiguracaoEmpresa
 from app.models.cliente import Cliente
 from app.models.licenca import Licenca
 from app.models.financeiro import ContaBancaria, LancamentoBancario, OperadoraCartao, TaxaCartao
+from app.models.produto_referencia import ProdutoReferencia, CargaCatalogoReferencia
 
 __all__ = [
     "Usuario",
@@ -23,4 +24,5 @@ __all__ = [
     "Cliente",
     "Licenca",
     "ContaBancaria", "LancamentoBancario", "OperadoraCartao", "TaxaCartao",
+    "ProdutoReferencia", "CargaCatalogoReferencia",
 ]

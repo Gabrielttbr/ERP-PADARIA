@@ -5,6 +5,7 @@ import LoginPage from '@/pages/Login/LoginPage'
 import PDVPage from '@/pages/PDV/PDVPage'
 import DashboardPage from '@/pages/Dashboard/DashboardPage'
 import EstoquePage from '@/pages/Estoque/EstoquePage'
+import CatalogoReferenciaPage from '@/pages/Estoque/CatalogoReferenciaPage'
 import CaixaPage from '@/pages/Caixa/CaixaPage'
 import RelatoriosPage from '@/pages/Relatorios/RelatoriosPage'
 import AuditoriaPage from '@/pages/Auditoria/AuditoriaPage'
@@ -26,6 +27,7 @@ export default function App() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/estoque" element={<EstoquePage />} />
+          <Route path="/estoque/catalogo" element={<CatalogoReferenciaPage />} />
           <Route path="/caixa" element={<CaixaPage />} />
           <Route path="/compras" element={<ComprasPage />} />
           <Route path="/clientes" element={<ClientesPage />} />

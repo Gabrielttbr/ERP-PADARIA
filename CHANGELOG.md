@@ -8,6 +8,20 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 ## [Não lançado]
 
+## [1.6.0] — 2026-11-30
+
+### Added
+- **Catálogo de produtos (Estoque → Catálogo de produtos)**: cerca de 10 mil
+  produtos de mercado (nome, código de barras, categoria, unidade e foto) já
+  vêm no sistema para consulta. O cliente busca pelo nome ou bipa o código,
+  digita o preço dele e aperta Enter para pôr no carrinho (a busca é limpa
+  para o próximo). O carrinho aceita até 100 produtos por vez e avisa quando
+  chega no limite. Antes de gravar, uma prévia mostra quantos produtos são
+  novos e quantos preços mudam. Produtos novos entram com estoque 999999 (sem
+  controle de estoque), que pode ser alterado na linha, e a categoria é criada
+  se ainda não existir. Se o código de barras já está cadastrado, só o preço
+  muda. O carrinho fica salvo até ser aplicado, então dá para fazer aos poucos.
+
 ## [1.5.4] — 2026-11-21
 
 ### Fixed
