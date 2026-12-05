@@ -2,7 +2,7 @@ from dataclasses import asdict
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from fastapi.responses import Response
-from sqlalchemy import select, or_
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -11,8 +11,9 @@ from app.models.usuario import Usuario
 from app.models.produto import Produto, Categoria, Fornecedor
 from app.schemas.produto import (
     ProdutoCreate, ProdutoUpdate, ProdutoRead, CategoriaCreate, CategoriaRead,
-    FornecedorCreate, FornecedorRead,
+    FornecedorCreate, FornecedorRead, PaginaProdutos,
 )
+from app.services.produto_listagem import filtros_produto, listar_paginado
 from app.services.produto_excel_service import gerar_excel_produtos, importar_excel_produtos
 from app.utils.tempo import agora
 
@@ -30,20 +31,33 @@ async def listar_produtos(
     db: AsyncSession = Depends(get_db),
     current_user: Usuario = Depends(get_current_user),
 ):
-    stmt = select(Produto)
-    if apenas_ativos:
-        stmt = stmt.where(Produto.ativo.is_(True))
-    if categoria_id:
-        stmt = stmt.where(Produto.categoria_id == categoria_id)
-    if q:
-        stmt = stmt.where(or_(Produto.nome.ilike(f"%{q}%"), Produto.codigo_barras == q))
-    if estoque_baixo:
-        stmt = stmt.where(Produto.estoque_atual <= Produto.estoque_minimo, Produto.estoque_minimo > 0)
-
+    stmt = select(Produto).where(*filtros_produto(q, categoria_id, apenas_ativos, estoque_baixo))
     result = await db.execute(stmt.order_by(Produto.nome))
-    produtos = result.scalars().all()
+    return await _to_read_lista(result.scalars().all(), db)
 
-    # Fetch all categorias and fornecedores once to avoid N+1
+
+@router.get("/paginado", response_model=PaginaProdutos)
+async def listar_produtos_paginado(
+    q: Optional[str] = Query(None, description="Busca por nome ou código de barras"),
+    categoria_id: Optional[int] = None,
+    apenas_ativos: bool = True,
+    estoque_baixo: bool = False,
+    pagina: int = Query(1, ge=1),
+    por_pagina: int = Query(50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    current_user: Usuario = Depends(get_current_user),
+):
+    produtos, total = await listar_paginado(
+        db, q, categoria_id, apenas_ativos, estoque_baixo, pagina, por_pagina,
+    )
+    return PaginaProdutos(
+        itens=await _to_read_lista(produtos, db),
+        total=total, pagina=pagina, por_pagina=por_pagina,
+    )
+
+
+async def _to_read_lista(produtos, db: AsyncSession) -> list[ProdutoRead]:
+    # Busca categorias e fornecedores de uma vez (evita N+1)
     cat_ids = {p.categoria_id for p in produtos if p.categoria_id}
     forn_ids = {p.fornecedor_id for p in produtos if p.fornecedor_id}
 

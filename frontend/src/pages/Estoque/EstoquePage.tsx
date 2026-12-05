@@ -31,7 +31,17 @@ interface Categoria {
   descricao?: string | null
   ativo?: boolean
   parent_id?: number | null
+  total_produtos?: number
 }
+
+interface PaginaProdutos {
+  itens: Produto[]
+  total: number
+  pagina: number
+  por_pagina: number
+}
+
+const POR_PAGINA = 50
 
 interface CategoriaNode extends Categoria {
   filhos: CategoriaNode[]
@@ -191,8 +201,10 @@ const IconBarcode = () => (
 )
 
 export default function EstoquePage() {
+  const [buscaDigitada, setBuscaDigitada] = useState('')
   const [busca, setBusca]           = useState('')
   const [categoriaFiltro, setCategoriaFiltro] = useState<number | null>(null)
+  const [pagina, setPagina]         = useState(1)
   const [ajuste, setAjuste]         = useState<any>(null)
   const [showForm, setShowForm]     = useState(false)
   const [editando, setEditando]     = useState<Produto | null>(null)
@@ -249,22 +261,40 @@ export default function EstoquePage() {
   }, [])
   const queryClient                 = useQueryClient()
 
-  const { data: produtos, isLoading } = useQuery(
-    ['produtos', busca],
-    () => api.get(`/produtos?q=${busca}&apenas_ativos=true`).then(r => r.data),
-    { staleTime: 10_000 }
+  // Busca com debounce: não dispara uma consulta a cada tecla.
+  useEffect(() => {
+    const t = setTimeout(() => { setBusca(buscaDigitada.trim()); setPagina(1) }, 350)
+    return () => clearTimeout(t)
+  }, [buscaDigitada])
+
+  // Paginado no servidor: clientes têm milhares de produtos.
+  const { data: paginaProdutos, isLoading, isFetching } = useQuery(
+    ['produtos', 'paginado', busca, categoriaFiltro, pagina],
+    () => api.get<PaginaProdutos>('/produtos/paginado', {
+      params: {
+        q: busca || undefined,
+        categoria_id: categoriaFiltro ?? undefined,
+        apenas_ativos: true,
+        pagina,
+        por_pagina: POR_PAGINA,
+      },
+    }).then(r => r.data),
+    { staleTime: 10_000, keepPreviousData: true }
   )
+  const produtosFiltrados = paginaProdutos?.itens ?? []
+  const totalProdutos     = paginaProdutos?.total ?? 0
+  const totalPaginas      = Math.max(1, Math.ceil(totalProdutos / POR_PAGINA))
+
+  // Removeu o último item da última página: volta para a página que existe.
+  useEffect(() => {
+    if (paginaProdutos && pagina > totalPaginas) setPagina(totalPaginas)
+  }, [paginaProdutos, pagina, totalPaginas])
 
   const { data: categorias } = useQuery<Categoria[]>(
     'categorias',
     () => api.get('/categorias').then(r => r.data),
     { staleTime: 60_000 }
   )
-
-  const produtosFiltrados = useMemo(() => {
-    if (!categoriaFiltro) return produtos || []
-    return (produtos || []).filter((p: Produto) => p.categoria_id === categoriaFiltro)
-  }, [produtos, categoriaFiltro])
 
   const catTree = useMemo(() => flattenTree(buildTree(categorias || [])), [categorias])
 
@@ -327,6 +357,7 @@ export default function EstoquePage() {
       onSuccess: (p: Produto) => {
         toast.success('Produto cadastrado!')
         queryClient.invalidateQueries('produtos')
+        queryClient.invalidateQueries('categorias')
         if (continuo) {
           setCadastradosSessao(n => n + 1)
           proximoCadastro(p?.nome)
@@ -361,6 +392,7 @@ export default function EstoquePage() {
       onSuccess: () => {
         toast.success('Produto atualizado!')
         queryClient.invalidateQueries('produtos')
+        queryClient.invalidateQueries('categorias')
         fecharForm()
       },
       onError: (e: any) => { toast.error(mensagemErro(e, 'Erro ao atualizar')) },
@@ -373,6 +405,7 @@ export default function EstoquePage() {
       onSuccess: () => {
         toast.success('Produto removido')
         queryClient.invalidateQueries('produtos')
+        queryClient.invalidateQueries('categorias')
         setConfirmDel(null)
       },
       onError: (e: any) => { toast.error(mensagemErro(e, 'Erro ao remover')) },
@@ -585,21 +618,21 @@ export default function EstoquePage() {
         <div>
           <h1 className="text-xl font-bold" style={{ color: 'var(--clr-text)' }}>Estoque</h1>
           <p className="text-sm mt-0.5" style={{ color: 'var(--clr-text-muted)' }}>
-            {produtosFiltrados.length} produto{produtosFiltrados.length !== 1 ? 's' : ''}
-            {categoriaFiltro ? ' nesta categoria' : ' cadastrado' + (produtosFiltrados.length !== 1 ? 's' : '')}
+            {totalProdutos} produto{totalProdutos !== 1 ? 's' : ''}
+            {categoriaFiltro ? ' nesta categoria' : (busca ? ' encontrado' : ' cadastrado') + (totalProdutos !== 1 ? 's' : '')}
           </p>
         </div>
         <div className="flex gap-2 items-center flex-wrap justify-end">
           <input
             type="text"
             placeholder="Buscar produto..."
-            value={busca}
-            onChange={e => setBusca(e.target.value)}
+            value={buscaDigitada}
+            onChange={e => setBuscaDigitada(e.target.value)}
             className="input w-52"
           />
           <select
             value={categoriaFiltro ?? ''}
-            onChange={e => setCategoriaFiltro(e.target.value ? Number(e.target.value) : null)}
+            onChange={e => { setCategoriaFiltro(e.target.value ? Number(e.target.value) : null); setPagina(1) }}
             className="input w-48"
           >
             <option value="">Todas as categorias</option>
@@ -611,7 +644,7 @@ export default function EstoquePage() {
           </select>
           {categoriaFiltro && (
             <button
-              onClick={() => setCategoriaFiltro(null)}
+              onClick={() => { setCategoriaFiltro(null); setPagina(1) }}
               className="text-xs font-semibold px-2.5 py-1.5 rounded-lg transition-colors"
               style={{ background: 'var(--clr-danger-bg)', color: 'var(--clr-danger)', border: '1px solid #FCA5A5' }}
             >
@@ -664,8 +697,8 @@ export default function EstoquePage() {
 
       {/* Tabela */}
       <div
-        className="rounded-2xl overflow-hidden overflow-x-auto"
-        style={{ border: '1px solid var(--clr-border)', background: 'var(--clr-surface)' }}
+        className="rounded-2xl overflow-hidden overflow-x-auto transition-opacity"
+        style={{ border: '1px solid var(--clr-border)', background: 'var(--clr-surface)', opacity: isFetching ? 0.6 : 1 }}
       >
         <table className="w-full text-sm">
           <thead>
@@ -780,6 +813,29 @@ export default function EstoquePage() {
           </tbody>
         </table>
       </div>
+
+      {/* Paginação */}
+      {totalPaginas > 1 && (
+        <div className="flex items-center justify-center gap-3 text-sm" style={{ color: 'var(--clr-text)' }} data-testid="estoque-paginacao">
+          <button
+            onClick={() => setPagina(p => Math.max(1, p - 1))}
+            disabled={pagina <= 1}
+            className="px-3 py-1.5 rounded-lg border disabled:opacity-40"
+            style={{ borderColor: 'var(--clr-border)' }}
+          >
+            ← Anterior
+          </button>
+          <span>Página {pagina} de {totalPaginas}</span>
+          <button
+            onClick={() => setPagina(p => Math.min(totalPaginas, p + 1))}
+            disabled={pagina >= totalPaginas}
+            className="px-3 py-1.5 rounded-lg border disabled:opacity-40"
+            style={{ borderColor: 'var(--clr-border)' }}
+          >
+            Próxima →
+          </button>
+        </div>
+      )}
 
       {/* Modal: Cadastrar / Editar Produto */}
       {showForm && (
@@ -1178,7 +1234,7 @@ export default function EstoquePage() {
 
               <div className="space-y-1">
                 {categoriasOrdenadas.map(c => {
-                  const emUso = (produtos || []).filter((p: Produto) => p.categoria_id === c.id).length
+                  const emUso = c.total_produtos ?? 0
                   const ehConfirm = confirmDelCat?.id === c.id
                   const movendo   = movendoCat === c.id
                   const temFilhos = c.filhos.length > 0
