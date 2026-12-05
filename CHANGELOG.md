@@ -8,6 +8,8 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 ## [Não lançado]
 
+## [1.7.0] — 2026-12-05
+
 ### Added
 - **Cadastrar produto que não está no Catálogo**: quando o código bipado não
   está no catálogo, a tabela mostra "Cadastrar este produto no estoque". Ao
