@@ -8,6 +8,15 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 ## [Não lançado]
 
+## [1.7.0] — 2026-12-05
+
+### Added
+- **Cadastrar produto que não está no Catálogo**: quando o código bipado não
+  está no catálogo, a tabela mostra "Cadastrar este produto no estoque". Ao
+  clicar (ou apertar Enter de novo), abre um formulário já com o código de
+  barras preenchido: nome, preço, custo, unidade, estoque (padrão 999999) e
+  categoria (padrão "Outros"). Ao salvar, a busca é limpa para o próximo bipe.
+
 ## [1.6.0] — 2026-11-30
 
 ### Added
