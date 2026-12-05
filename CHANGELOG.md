@@ -8,6 +8,15 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 ## [Não lançado]
 
+## [1.8.0] — 2026-12-05
+
+### Changed
+- **Estoque paginado**: a lista de produtos agora carrega 50 itens por vez,
+  com botões "Anterior / Próxima". A busca e o filtro de categoria são feitos
+  direto no banco, então a tela abre rápido mesmo com milhares de produtos
+  cadastrados. O contador mostra o total real, e a contagem de produtos por
+  categoria continua correta.
+
 ## [1.7.0] — 2026-12-05
 
 ### Added
