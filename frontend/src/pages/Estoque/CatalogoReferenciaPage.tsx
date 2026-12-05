@@ -5,6 +5,8 @@ import toast from 'react-hot-toast'
 import { api } from '@/config/api'
 import { formatBRL } from '@/utils/currency'
 import { mensagemErro } from '@/utils/erro'
+import CadastroProdutoModal from './CadastroProdutoModal'
+import PrecoInput from './PrecoInput'
 
 /**
  * Catálogo de referência (Hirota): o cliente busca/bipa um produto, digita o
@@ -60,6 +62,8 @@ const LIMITE_CARRINHO = 100
 /** Estoque padrão de produto novo: o cliente não controla estoque desses itens. */
 const ESTOQUE_PADRAO = 999999
 const POR_PAGINA = 50
+/** Busca só com dígitos (6+) é tratada como código de barras. */
+const pareceCodigoBarras = (v: string) => /^\d{6,50}$/.test(v)
 
 function carregarRascunho(): Record<string, Rascunho> {
   try {
@@ -67,48 +71,6 @@ function carregarRascunho(): Record<string, Rascunho> {
   } catch {
     return {}
   }
-}
-
-/** Campo de preço no estilo do resto do sistema: digita só números, entra pelos centavos. */
-function PrecoInput({
-  valor, onChange, onEnter, inputRef, placeholder = 'R$ 0,00', destaque = false,
-}: {
-  valor?: number
-  onChange: (v?: number) => void
-  onEnter?: () => void
-  inputRef?: (el: HTMLInputElement | null) => void
-  placeholder?: string
-  destaque?: boolean
-}) {
-  const centavos = valor ? Math.round(valor * 100) : 0
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') { e.preventDefault(); onEnter?.(); return }
-    if (e.key === 'Tab') return
-    if (e.key === 'Backspace' || e.key === 'Delete') {
-      e.preventDefault()
-      const novo = Math.floor(centavos / 10)
-      onChange(novo > 0 ? novo / 100 : undefined)
-      return
-    }
-    if (!/^\d$/.test(e.key)) return
-    e.preventDefault()
-    const novo = centavos * 10 + Number(e.key)
-    if (novo > 99999999) return
-    onChange(novo / 100)
-  }
-  return (
-    <input
-      ref={inputRef}
-      type="text"
-      inputMode="numeric"
-      value={valor ? formatBRL(valor) : ''}
-      placeholder={placeholder}
-      onKeyDown={onKeyDown}
-      onChange={() => { /* controlado pelo onKeyDown */ }}
-      className="input w-28 text-right font-mono text-sm"
-      style={destaque ? { borderColor: 'var(--clr-green)', background: 'var(--clr-green-pale)', fontWeight: 600 } : undefined}
-    />
-  )
 }
 
 export default function CatalogoReferenciaPage() {
@@ -125,6 +87,7 @@ export default function CatalogoReferenciaPage() {
   const [mostrarCusto, setMostrarCusto] = useState(false)
   const [previa, setPrevia] = useState<ResumoAplicar | null>(null)
   const [focarPrimeiro, setFocarPrimeiro] = useState(false)
+  const [codigoParaCadastrar, setCodigoParaCadastrar] = useState<string | null>(null)
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(rascunho))
@@ -159,6 +122,9 @@ export default function CatalogoReferenciaPage() {
   const itens = data?.itens ?? []
   const total = data?.total ?? 0
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA))
+  // Bipou um código que não existe no catálogo: oferece cadastrar o produto.
+  const codigoNaoEncontrado =
+    !isLoading && !isFetching && itens.length === 0 && !categoria && pareceCodigoBarras(busca) ? busca : null
 
   // Depois de bipar: quando o resultado chega, cai direto no campo de preço.
   useEffect(() => {
@@ -167,7 +133,7 @@ export default function CatalogoReferenciaPage() {
     if (itens.length === 1 || (itens[0] && itens[0].codigo_barras === busca)) {
       precoRefs.current[itens[0].codigo_barras]?.focus()
     } else if (itens.length === 0) {
-      toast.error('Código não encontrado no catálogo')
+      toast('Código não está no catálogo. Aperte Enter de novo para cadastrar.', { id: 'nao-encontrado', icon: '📦' })
       buscaRef.current?.select()
     }
   }, [focarPrimeiro, isFetching, itens, busca])
@@ -175,6 +141,11 @@ export default function CatalogoReferenciaPage() {
   const onBuscaKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
     const valor = buscaDigitada.trim()
+    // Segundo Enter no mesmo código não encontrado: abre o cadastro.
+    if (valor && valor === codigoNaoEncontrado) {
+      setCodigoParaCadastrar(valor)
+      return
+    }
     setBusca(valor)
     setPagina(1)
     if (/^\d+$/.test(valor)) setFocarPrimeiro(true)
@@ -252,6 +223,14 @@ export default function CatalogoReferenciaPage() {
       onError: (err: any) => { toast.error(mensagemErro(err, 'Erro ao cadastrar os produtos')) },
     }
   )
+
+  const fecharCadastro = () => {
+    setCodigoParaCadastrar(null)
+    setBuscaDigitada('')
+    setBusca('')
+    setPagina(1)
+    setTimeout(() => buscaRef.current?.focus(), 0)
+  }
 
   const limparRascunho = () => {
     if (!confirm(`Descartar os ${pendentes.length} preço(s) digitados?`)) return
@@ -337,8 +316,34 @@ export default function CatalogoReferenciaPage() {
             {isLoading && (
               <tr><td colSpan={9} className="px-4 py-10 text-center" style={{ color: 'var(--clr-text-muted)' }}>Carregando catálogo...</td></tr>
             )}
-            {!isLoading && itens.length === 0 && (
+            {!isLoading && itens.length === 0 && !codigoNaoEncontrado && (
               <tr><td colSpan={9} className="px-4 py-10 text-center" style={{ color: 'var(--clr-text-muted)' }}>Nenhum produto encontrado.</td></tr>
+            )}
+            {codigoNaoEncontrado && (
+              <tr>
+                <td colSpan={9} className="p-3">
+                  <button
+                    type="button"
+                    onClick={() => setCodigoParaCadastrar(codigoNaoEncontrado)}
+                    className="w-full flex items-center gap-4 px-4 py-4 rounded-xl text-left transition hover:shadow-md"
+                    style={{ border: '2px dashed var(--clr-primary)', background: 'var(--clr-green-pale)' }}
+                  >
+                    <span className="w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0 bg-white" style={{ border: '1px solid var(--clr-border)' }}>📦</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold" style={{ color: 'var(--clr-text)' }}>
+                        Cadastrar este produto no estoque
+                      </span>
+                      <span className="block text-xs mt-0.5" style={{ color: 'var(--clr-text-muted)' }}>
+                        O código <span className="font-mono font-semibold">{codigoNaoEncontrado}</span> não está no catálogo.
+                        Clique aqui (ou aperte Enter de novo) para cadastrar.
+                      </span>
+                    </span>
+                    <span className="shrink-0 px-3 py-2 rounded-lg text-sm font-semibold text-white" style={{ background: 'var(--clr-primary)' }}>
+                      Cadastrar
+                    </span>
+                  </button>
+                </td>
+              </tr>
             )}
             {itens.map((item, i) => {
               const r = rascunho[item.codigo_barras]
@@ -470,6 +475,18 @@ export default function CatalogoReferenciaPage() {
             {revisando ? 'Conferindo...' : 'Revisar e cadastrar'}
           </button>
         </div>
+      )}
+
+      {codigoParaCadastrar && (
+        <CadastroProdutoModal
+          codigo={codigoParaCadastrar}
+          onFechar={fecharCadastro}
+          onCadastrado={(nome) => {
+            toast.success(`${nome} cadastrado`)
+            qc.invalidateQueries('produtos')
+            fecharCadastro()
+          }}
+        />
       )}
 
       {/* Prévia */}
