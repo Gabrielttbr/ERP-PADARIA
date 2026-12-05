@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.dependencies.auth import get_current_user, require_estoque
 from app.models.usuario import Usuario
-from app.models.produto import Categoria
+from app.models.produto import Categoria, Produto
 from app.schemas.produto import CategoriaCreate, CategoriaRead, CategoriaUpdate
 from app.utils.tempo import agora
 
@@ -34,7 +34,16 @@ async def _validar_parent(db: AsyncSession, categoria_id: int | None, parent_id:
 @router.get("", response_model=list[CategoriaRead])
 async def listar(db: AsyncSession = Depends(get_db), current_user: Usuario = Depends(get_current_user)):
     result = await db.execute(select(Categoria).where(Categoria.ativo.is_(True)).order_by(Categoria.nome))
-    return result.scalars().all()
+    # Contagem no banco: a tela de estoque é paginada e não tem todos os produtos.
+    contagem = dict((await db.execute(
+        select(Produto.categoria_id, func.count())
+        .where(Produto.ativo.is_(True), Produto.categoria_id.is_not(None))
+        .group_by(Produto.categoria_id)
+    )).all())
+    return [
+        CategoriaRead.model_validate(c).model_copy(update={"total_produtos": contagem.get(c.id, 0)})
+        for c in result.scalars().all()
+    ]
 
 
 @router.post("", response_model=CategoriaRead, status_code=201)

@@ -76,6 +76,13 @@ class ProdutoRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PaginaProdutos(BaseModel):
+    itens: list[ProdutoRead]
+    total: int
+    pagina: int
+    por_pagina: int
+
+
 class ProdutoListItem(BaseModel):
     id: int
     codigo_barras: Optional[str]
@@ -97,6 +104,8 @@ class CategoriaRead(BaseModel):
     descricao: Optional[str]
     ativo: bool
     parent_id: Optional[int] = None
+    # Produtos ativos na categoria — preenchido só pela listagem de categorias.
+    total_produtos: int = 0
 
     model_config = {"from_attributes": True}
 
