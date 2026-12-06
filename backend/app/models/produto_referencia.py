@@ -1,4 +1,4 @@
-"""Catálogo de referência: produtos de mercado (ex.: Hirota) usados só para
+"""Catálogo de referência: produtos de mercado (Hirota + demais redes) usados só para
 consulta. O cliente escolhe os que vende, informa o preço dele, e só então
 eles viram `Produto` de verdade. Nada no PDV/estoque lê esta tabela.
 """
@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import DateTime, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import DateTime, Index, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -17,6 +17,9 @@ class ProdutoReferencia(Base):
     __tablename__ = "produtos_referencia"
     __table_args__ = (
         UniqueConstraint("origem", "codigo_barras", name="produtos_referencia_origem_barras_unique"),
+        # Um código de barras aparece uma vez só no catálogo inteiro, seja qual for a
+        # origem. Em quem já está rodando, quem cria este índice é app/migrations.py.
+        Index("produtos_referencia_barras_unique", "codigo_barras", unique=True),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

@@ -12,7 +12,7 @@ from app.database import engine, AsyncSessionLocal
 from app.migrations import aplicar_migracoes_aditivas, garantir_tabelas_novas
 from app.services.produto_diverso import garantir_produto_diverso
 from app.services.licenca_service import garantir_registro, situacao_em_cache
-from app.services.catalogo_referencia_service import sincronizar_catalogo_referencia
+from app.services.catalogo_referencia_service import sincronizar_todos
 from app.routers import (
     auth,
     usuarios,
@@ -57,11 +57,12 @@ async def lifespan(app: FastAPI):
         await garantir_produto_diverso(db)
         await garantir_registro(db)
         await db.commit()
-    # Catálogo de referência (Hirota): só recarrega quando o CSV embarcado muda.
+    # Catálogo de referência (Hirota + demais redes): só carrega quando um CSV
+    # embarcado muda, e nunca duplica código de barras.
     # Falha aqui não pode derrubar o sistema — o catálogo é só consulta.
     try:
         async with AsyncSessionLocal() as db:
-            await sincronizar_catalogo_referencia(db)
+            await sincronizar_todos(db)
             await db.commit()
     except Exception:
         logging.getLogger(__name__).exception("Falha ao carregar o catálogo de referência")

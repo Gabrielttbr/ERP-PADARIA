@@ -6,7 +6,9 @@ Diferente do seed_dev.py, este script:
   - NÃO cria produtos/fornecedores fictícios;
   - cria apenas o mínimo para operar: tabelas, 1 usuário admin,
     a configuração da empresa (branding), 1 caixa padrão e o produto
-    Diverso (código 999).
+    Diverso (código 999);
+  - carrega o catálogo de referência (app/data/catalogo_*.csv: Hirota e
+    demais redes), só consulta, sem duplicar código de barras.
 
 É idempotente: rodar de novo não duplica nada.
 
@@ -29,6 +31,8 @@ from app.models import *  # noqa: F401,F403,F405 — registra metadados de todos
 from app.models.usuario import Usuario  # noqa: F811
 from app.models.caixa import Caixa  # noqa: F811
 from app.models.configuracao import ConfiguracaoEmpresa  # noqa: F811
+from app.migrations import aplicar_migracoes_aditivas
+from app.services.catalogo_referencia_service import sincronizar_todos
 from app.services.produto_diverso import garantir_produto_diverso
 from app.utils.security import hash_password
 from app.config import get_settings
@@ -39,6 +43,7 @@ async def main() -> None:
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    await aplicar_migracoes_aditivas(engine)
     print("OK tabelas garantidas")
 
     async with AsyncSessionLocal() as db:
@@ -92,6 +97,17 @@ async def main() -> None:
         print("OK produto DIVERSO (999) garantido" if criado else "-- produto DIVERSO já existe")
 
         await db.commit()
+
+    # 5. Catálogo de referência (produtos das redes de supermercado, só consulta).
+    # Falha aqui não impede a instalação: o sistema tenta de novo ao iniciar.
+    try:
+        async with AsyncSessionLocal() as db:
+            for origem, novos in (await sincronizar_todos(db)).items():
+                print(f"OK catálogo '{origem}': {novos:,} produtos" if novos is not None
+                      else f"-- catálogo '{origem}' já carregado")
+            await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        print(f"!! catálogo de referência não carregado agora ({exc}); carrega ao iniciar o sistema")
 
     print("\nDONE init concluído (banco limpo, pronto para uso).")
 
