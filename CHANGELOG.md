@@ -8,6 +8,15 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 ## [Não lançado]
 
+## [1.9.1] — 2026-12-06
+
+### Fixed
+- **Catálogo: botão "Cadastrar produto manualmente" volta a aparecer**: ao
+  bipar um código que não está no catálogo, a tela mostra "Produto não
+  encontrado na base" e o botão para cadastrar com o código já preenchido,
+  mesmo quando a busca traz produtos com códigos parecidos. Antes o botão só
+  aparecia com a lista vazia e o Enter levava ao preço de outro produto.
+
 ## [1.9.0] — 2026-12-06
 
 ### Added
