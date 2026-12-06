@@ -9,7 +9,7 @@ from app.models.produto import Categoria, Produto
 from app.models.produto_referencia import ProdutoReferencia
 from app.services.catalogo_referencia_service import (
     ItemAplicar, aplicar, carregar_catalogo, listar, listar_categorias,
-    sincronizar_catalogo_referencia,
+    sincronizar_catalogo_referencia, sincronizar_todos,
 )
 from tests.factories import criar_produto
 from app.schemas.catalogo_referencia import AplicarIn
@@ -178,3 +178,68 @@ def test_carrinho_aceita_no_maximo_100_itens():
     AplicarIn(itens=[item] * 100)
     with pytest.raises(ValidationError):
         AplicarIn(itens=[item] * 101)
+
+
+# ── Várias origens: nunca duplica código de barras ──────────────────────────────
+
+CSV_MERCADOS = (
+    "codigo_barras,nome,categoria,unidade,preco_referencia,imagem_url\n"
+    "7891048064023,Sagu Outra Rede,Doces,UN,14.00,\n"      # já está no hirota: pula
+    "7894900011517,Refrigerante Cola 2L,Bebidas / Refrigerantes,UN,9.99,\n"
+    "7894900011517,Refrigerante Repetido,Bebidas,UN,1.00,\n"  # repetido no arquivo: pula
+).encode("utf-8")
+
+
+async def test_mercados_so_acrescenta_codigo_que_nao_existe_em_nenhuma_origem(db, tmp_path):
+    (tmp_path / "catalogo_hirota.csv").write_bytes(CSV)
+    (tmp_path / "catalogo_mercados.csv").write_bytes(CSV_MERCADOS)
+
+    assert await sincronizar_todos(db, tmp_path) == {"hirota": 3, "mercados": 1}
+    assert await _total_ref(db) == 4
+    sagu = (await db.execute(
+        select(ProdutoReferencia).where(ProdutoReferencia.codigo_barras == "7891048064023")
+    )).scalar_one()
+    assert (sagu.origem, sagu.nome) == ("hirota", "Sagu Dr Oetker 250g Morango")
+
+    # Rodar de novo (boot / atualização) não muda nada.
+    assert await sincronizar_todos(db, tmp_path) == {"hirota": None, "mercados": None}
+    assert await _total_ref(db) == 4
+
+    # Arquivo novo das redes: entra só o código novo, o resto fica como estava.
+    (tmp_path / "catalogo_mercados.csv").write_bytes(CSV_MERCADOS + b"7896004000015,Arroz 5kg,Mercearia,UN,25.00,\n")
+    assert await sincronizar_todos(db, tmp_path) == {"hirota": None, "mercados": 1}
+    assert await _total_ref(db) == 5
+
+
+async def test_recarga_do_hirota_nao_duplica_codigo_que_ja_veio_das_redes(db, tmp_path):
+    (tmp_path / "catalogo_hirota.csv").write_bytes(CSV)
+    (tmp_path / "catalogo_mercados.csv").write_bytes(CSV_MERCADOS)
+    await sincronizar_todos(db, tmp_path)
+
+    # Hirota novo traz um código que já está no catálogo pelas redes.
+    (tmp_path / "catalogo_hirota.csv").write_bytes(CSV + b"7894900011517,Cola Hirota,Bebidas,UN,8.00,\n")
+    assert await sincronizar_todos(db, tmp_path) == {"hirota": 3, "mercados": None}
+    codigos = (await db.execute(select(ProdutoReferencia.codigo_barras))).scalars().all()
+    assert len(codigos) == len(set(codigos)) == 4
+
+
+async def test_busca_e_aplicar_enxergam_todas_as_origens(db, tmp_path):
+    (tmp_path / "catalogo_hirota.csv").write_bytes(CSV)
+    (tmp_path / "catalogo_mercados.csv").write_bytes(CSV_MERCADOS)
+    await sincronizar_todos(db, tmp_path)
+
+    itens, total = await listar(db, busca="refrigerante")
+    assert total == 1 and itens[0].codigo_barras == "7894900011517"
+    assert dict(await listar_categorias(db))["Bebidas"] == 1
+
+    resumo = await aplicar(db, [ItemAplicar("7894900011517", Decimal("10.50"))], confirmar=True)
+    assert resumo.criados == 1
+
+
+async def test_banco_recusa_codigo_repetido_entre_origens(db):
+    from sqlalchemy.exc import IntegrityError
+
+    db.add(ProdutoReferencia(origem="hirota", codigo_barras="7894900011517", nome="A"))
+    db.add(ProdutoReferencia(origem="mercados", codigo_barras="7894900011517", nome="B"))
+    with pytest.raises(IntegrityError):
+        await db.flush()

@@ -8,6 +8,19 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 ## [Não lançado]
 
+## [1.9.0] — 2026-12-06
+
+### Added
+- **Catálogo de produtos com todas as redes de supermercado**: além dos ~10
+  mil produtos do Hirota, o catálogo agora traz cerca de 89 mil produtos de
+  outras 22 redes (Atacadão, Pão de Açúcar, Carrefour, Zaffari, Master e
+  outras), com nome, código de barras, categoria, unidade e foto. Um código
+  de barras aparece uma vez só no catálogo: o mesmo produto vendido em várias
+  redes vira um item, com o preço de referência pela mediana das redes.
+- O catálogo é carregado na instalação, na atualização (ATUALIZAR_SISTEMA.bat
+  e atualizar.sh) e ao iniciar o sistema. Só entram produtos novos; os
+  produtos, preços e estoque do cliente não são alterados.
+
 ## [1.8.0] — 2026-12-05
 
 ### Changed

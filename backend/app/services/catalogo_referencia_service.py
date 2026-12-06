@@ -1,8 +1,13 @@
-"""Catálogo de referência (ex.: Hirota) → cadastro de produtos do cliente.
+"""Catálogo de referência (Hirota + demais redes) → cadastro de produtos do cliente.
 
-- `sincronizar_catalogo_referencia`: roda no boot. Carrega o CSV que vai junto
-  com o sistema (app/data/catalogo_<origem>.csv) na tabela `produtos_referencia`,
-  só quando o arquivo mudou (hash). Nunca toca em `produtos`.
+- `sincronizar_todos`: roda no boot, no init_db.py (instalação) e no
+  scripts/carregar_catalogo.py (atualização). Para cada origem de ORIGENS, carrega
+  o CSV que vai junto com o sistema (app/data/catalogo_<origem>.csv) na tabela
+  `produtos_referencia`, só quando o arquivo mudou (hash). Nunca toca em `produtos`.
+- Um código de barras existe UMA vez no catálogo inteiro (índice único): a carga
+  pula todo código que já está na tabela, de qualquer origem. "hirota" substitui
+  os próprios itens a cada carga; "mercados" (todas as redes, gerado por
+  scripts/importar_catalogo_mercados.py) só acrescenta produto novo.
 - `listar` / `listar_categorias`: a busca que o cliente usa na tela.
 - `aplicar`: os itens em que o cliente digitou preço viram `Produto` (ou, se o
   código de barras já existe, só atualiza o preço). O estoque de produto já
@@ -30,6 +35,10 @@ log = logging.getLogger(__name__)
 
 PASTA_DADOS = Path(__file__).resolve().parent.parent / "data"
 ORIGEM_PADRAO = "hirota"
+ORIGEM_MERCADOS = "mercados"
+# Ordem de carga = prioridade: quem carrega antes fica com o código de barras.
+# True = substitui os itens da origem a cada carga; False = só acrescenta os novos.
+ORIGENS: tuple[tuple[str, bool], ...] = ((ORIGEM_PADRAO, True), (ORIGEM_MERCADOS, False))
 _UNIDADES = {"UN": "un", "KG": "kg", "G": "g", "L": "l", "ML": "ml", "PCT": "pct"}
 _LOTE = 500
 LIMITE_CARRINHO = 100
@@ -77,31 +86,44 @@ def ler_csv_catalogo(conteudo: bytes, origem: str) -> list[dict]:
     return linhas
 
 
-async def carregar_catalogo(db: AsyncSession, conteudo: bytes, origem: str) -> int:
-    """Substitui o catálogo da origem pelo conteúdo do CSV. A tabela é só de
-    consulta (nada aponta para ela), então trocar tudo é seguro e rápido."""
-    linhas = ler_csv_catalogo(conteudo, origem)
-    await db.execute(delete(ProdutoReferencia).where(ProdutoReferencia.origem == origem))
-    for i in range(0, len(linhas), _LOTE):
-        await db.execute(insert(ProdutoReferencia), linhas[i:i + _LOTE])
+async def codigos_no_catalogo(db: AsyncSession) -> set[str]:
+    return set((await db.execute(select(ProdutoReferencia.codigo_barras))).scalars().all())
 
+
+async def carregar_catalogo(db: AsyncSession, conteudo: bytes, origem: str, substituir: bool = True) -> int:
+    """Grava o CSV da origem e devolve quantos itens entraram.
+
+    substituir=True apaga antes os itens da própria origem (a tabela é só de
+    consulta, nada aponta para ela). Nos dois modos, código de barras que já
+    está na tabela (de qualquer origem) é pulado: nunca duplica."""
+    linhas = ler_csv_catalogo(conteudo, origem)
+    if substituir:
+        await db.execute(delete(ProdutoReferencia).where(ProdutoReferencia.origem == origem))
+    existentes = await codigos_no_catalogo(db)
+    novas = [linha for linha in linhas if linha["codigo_barras"] not in existentes]
+    for i in range(0, len(novas), _LOTE):
+        await db.execute(insert(ProdutoReferencia), novas[i:i + _LOTE])
+
+    total_origem = (await db.execute(
+        select(func.count()).select_from(ProdutoReferencia).where(ProdutoReferencia.origem == origem)
+    )).scalar_one()
     hash_ = hashlib.sha256(conteudo).hexdigest()
     carga = await db.get(CargaCatalogoReferencia, origem)
     if carga is None:
-        db.add(CargaCatalogoReferencia(origem=origem, arquivo_hash=hash_, total_itens=len(linhas), carregado_em=agora()))
+        db.add(CargaCatalogoReferencia(origem=origem, arquivo_hash=hash_, total_itens=total_origem, carregado_em=agora()))
     else:
         carga.arquivo_hash = hash_
-        carga.total_itens = len(linhas)
+        carga.total_itens = total_origem
         carga.carregado_em = agora()
     await db.flush()
-    return len(linhas)
+    return len(novas)
 
 
 async def sincronizar_catalogo_referencia(
     db: AsyncSession, origem: str = ORIGEM_PADRAO, arquivo: Optional[Path] = None
 ) -> Optional[int]:
     """Carrega o CSV da origem se ele mudou desde a última carga.
-    Retorna o total carregado, ou None se não precisou (ou não há arquivo)."""
+    Retorna quantos itens entraram, ou None se não precisou (ou não há arquivo)."""
     arquivo = arquivo or PASTA_DADOS / f"catalogo_{origem}.csv"
     if not arquivo.is_file():
         return None
@@ -110,9 +132,19 @@ async def sincronizar_catalogo_referencia(
     carga = await db.get(CargaCatalogoReferencia, origem)
     if carga is not None and carga.arquivo_hash == hash_:
         return None
-    total = await carregar_catalogo(db, conteudo, origem)
-    log.info("Catálogo de referência '%s' carregado: %d itens", origem, total)
+    substituir = dict(ORIGENS).get(origem, True)
+    total = await carregar_catalogo(db, conteudo, origem, substituir=substituir)
+    log.info("Catálogo de referência '%s' carregado: %d itens novos", origem, total)
     return total
+
+
+async def sincronizar_todos(db: AsyncSession, pasta: Optional[Path] = None) -> dict[str, Optional[int]]:
+    """Todas as origens, na ordem de ORIGENS. {origem: itens novos | None}."""
+    pasta = pasta or PASTA_DADOS
+    return {
+        origem: await sincronizar_catalogo_referencia(db, origem, pasta / f"catalogo_{origem}.csv")
+        for origem, _ in ORIGENS
+    }
 
 
 # ── Consulta ────────────────────────────────────────────────────────────────────
@@ -142,9 +174,9 @@ async def listar(
     ocultar_cadastrados: bool = False,
     pagina: int = 1,
     por_pagina: int = 50,
-    origem: str = ORIGEM_PADRAO,
+    origem: Optional[str] = None,
 ) -> tuple[list[ItemCatalogo], int]:
-    filtros = [ProdutoReferencia.origem == origem]
+    filtros = [ProdutoReferencia.origem == origem] if origem else []
     busca = (busca or "").strip()
     if busca:
         if busca.isdigit():
@@ -190,10 +222,13 @@ async def listar(
     return itens, total
 
 
-async def listar_categorias(db: AsyncSession, origem: str = ORIGEM_PADRAO) -> list[tuple[str, int]]:
+async def listar_categorias(db: AsyncSession, origem: Optional[str] = None) -> list[tuple[str, int]]:
+    filtros = [ProdutoReferencia.categoria_principal.is_not(None)]
+    if origem:
+        filtros.append(ProdutoReferencia.origem == origem)
     rows = (await db.execute(
         select(ProdutoReferencia.categoria_principal, func.count())
-        .where(ProdutoReferencia.origem == origem, ProdutoReferencia.categoria_principal.is_not(None))
+        .where(*filtros)
         .group_by(ProdutoReferencia.categoria_principal)
         .order_by(ProdutoReferencia.categoria_principal)
     )).all()
@@ -234,7 +269,7 @@ async def aplicar(
     db: AsyncSession,
     itens: list[ItemAplicar],
     confirmar: bool,
-    origem: str = ORIGEM_PADRAO,
+    origem: Optional[str] = None,
 ) -> ResumoAplicar:
     resumo = ResumoAplicar()
     itens = [i for i in itens if i.codigo_barras and i.preco_venda is not None]
@@ -246,7 +281,8 @@ async def aplicar(
     refs = {
         r.codigo_barras: r for r in (await db.execute(
             select(ProdutoReferencia).where(
-                ProdutoReferencia.origem == origem, ProdutoReferencia.codigo_barras.in_(codigos)
+                ProdutoReferencia.codigo_barras.in_(codigos),
+                *([ProdutoReferencia.origem == origem] if origem else []),
             )
         )).scalars().all()
     }

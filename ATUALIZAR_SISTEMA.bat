@@ -4,7 +4,7 @@ setlocal
 :: ============================================================================
 ::  SISTEMA PDV - ATUALIZADOR (Windows / SQLite)
 ::  1. para o servidor   2. backup do banco   3. baixa a versao nova (git)
-::  4. dependencias e build   5. reinicia.  Para em qualquer erro.
+::  4. dependencias, build e catalogo de produtos   5. reinicia.  Para em qualquer erro.
 :: ============================================================================
 
 set "ROOT=C:\Padaria"
@@ -133,7 +133,7 @@ if "%VERSAO_ANTES%"=="%VERSAO_DEPOIS%" (
 :: --- 4. Dependencias e build ---
 set "ETAPA=build"
 echo.
-echo  [4/5] Atualizando dependencias e recompilando...
+echo  [4/5] Atualizando dependencias, recompilando e carregando o catalogo...
 :: Sem --upgrade: instala so o que o requirements.txt pede de novo, sem trocar
 :: de versao o que ja funciona (foi assim que a SQLAlchemy 2.1 chegou sem o greenlet).
 "%BACKEND%\venv\Scripts\pip.exe" install -r "%BACKEND%\requirements.txt" -q
@@ -159,6 +159,16 @@ if errorlevel 1 (
     goto falha
 )
 echo  [OK] Interface compilada.
+
+:: Catalogo de referencia (Hirota + demais redes): insere no banco so os
+:: produtos novos que vieram no git pull. Nunca duplica codigo de barras e nao
+:: mexe em produtos, precos ou estoque do cliente. Falha aqui nao interrompe a
+:: atualizacao (o sistema tenta de novo ao iniciar).
+echo.
+echo  Atualizando o catalogo de produtos...
+cd /d "%BACKEND%"
+"%BACKEND%\venv\Scripts\python.exe" -m scripts.carregar_catalogo
+cd /d "%ROOT%"
 
 :: --- 5. Reinicia ---
 echo.

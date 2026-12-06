@@ -9,7 +9,7 @@ import CadastroProdutoModal from './CadastroProdutoModal'
 import PrecoInput from './PrecoInput'
 
 /**
- * Catálogo de referência (Hirota): o cliente busca/bipa um produto, digita o
+ * Catálogo de referência (Hirota + demais redes): o cliente busca/bipa um produto, digita o
  * preço DELE e, ao confirmar, só os itens com preço viram produto. Os preços
  * digitados ficam no localStorage até serem aplicados — dá pra fazer aos poucos.
  */

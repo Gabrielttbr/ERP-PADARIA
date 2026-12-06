@@ -9,6 +9,8 @@ local via .bat/.sh). Cresce por item quando um campo novo entrar num model
 existente; nunca reescreve o histórico.
 """
 
+import logging
+
 from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -21,6 +23,13 @@ _COLUNAS_ADITIVAS: list[tuple[str, str, str]] = [
     ("pagamentos", "operadora_id", "INTEGER"),
     ("pagamentos", "bandeira", "VARCHAR(20)"),
     ("pagamentos", "parcelas", "INTEGER NOT NULL DEFAULT 1"),
+]
+
+# (nome do índice, tabela, colunas) — CREATE UNIQUE INDEX IF NOT EXISTS funciona em
+# Postgres e SQLite. create_all só cria índice junto com tabela nova; em quem já
+# está rodando, o índice entra por aqui.
+_INDICES_UNICOS: list[tuple[str, str, str]] = [
+    ("produtos_referencia_barras_unique", "produtos_referencia", "codigo_barras"),
 ]
 
 
@@ -52,3 +61,14 @@ async def aplicar_migracoes_aditivas(engine: AsyncEngine) -> None:
             if coluna in colunas.get(tabela, set()):
                 continue  # já aplicada
             await conn.execute(text(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo_sql}"))
+
+    # Cada índice na sua transação: se um falhar (dado repetido de antes da regra),
+    # o sistema sobe assim mesmo e o erro fica no log.
+    for nome, tabela, colunas_idx in _INDICES_UNICOS:
+        if tabela not in tabelas:
+            continue
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(text(f"CREATE UNIQUE INDEX IF NOT EXISTS {nome} ON {tabela} ({colunas_idx})"))
+        except Exception:
+            logging.getLogger(__name__).exception("Não foi possível criar o índice único %s", nome)
