@@ -123,20 +123,28 @@ export default function CatalogoReferenciaPage() {
   const total = data?.total ?? 0
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA))
   // Bipou um código que não existe no catálogo: oferece cadastrar o produto.
+  // A busca por número também traz códigos que só COMEÇAM com o digitado, então
+  // o que importa é não haver o código exato na lista (não a lista vazia).
+  const temCodigoExato = itens.some(i => i.codigo_barras === busca)
   const codigoNaoEncontrado =
-    !isLoading && !isFetching && itens.length === 0 && !categoria && pareceCodigoBarras(busca) ? busca : null
+    !isLoading && !isFetching && !temCodigoExato && !categoria && !ocultarCadastrados && pareceCodigoBarras(busca)
+      ? busca
+      : null
 
   // Depois de bipar: quando o resultado chega, cai direto no campo de preço.
   useEffect(() => {
     if (!focarPrimeiro || isFetching) return
     setFocarPrimeiro(false)
-    if (itens.length === 1 || (itens[0] && itens[0].codigo_barras === busca)) {
-      precoRefs.current[itens[0].codigo_barras]?.focus()
-    } else if (itens.length === 0) {
-      toast('Código não está no catálogo. Aperte Enter de novo para cadastrar.', { id: 'nao-encontrado', icon: '📦' })
+    const exato = itens.find(i => i.codigo_barras === busca)
+    if (exato) {
+      precoRefs.current[exato.codigo_barras]?.focus()
+    } else if (pareceCodigoBarras(busca) && !categoria && !ocultarCadastrados) {
+      toast('Produto não encontrado na base. Aperte Enter de novo para cadastrar.', { id: 'nao-encontrado', icon: '📦' })
       buscaRef.current?.select()
+    } else if (itens.length === 1) {
+      precoRefs.current[itens[0].codigo_barras]?.focus()
     }
-  }, [focarPrimeiro, isFetching, itens, busca])
+  }, [focarPrimeiro, isFetching, itens, busca, categoria, ocultarCadastrados])
 
   const onBuscaKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
@@ -331,15 +339,15 @@ export default function CatalogoReferenciaPage() {
                     <span className="w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0 bg-white" style={{ border: '1px solid var(--clr-border)' }}>📦</span>
                     <span className="min-w-0 flex-1">
                       <span className="block font-semibold" style={{ color: 'var(--clr-text)' }}>
-                        Cadastrar este produto no estoque
+                        Produto não encontrado na base
                       </span>
                       <span className="block text-xs mt-0.5" style={{ color: 'var(--clr-text-muted)' }}>
                         O código <span className="font-mono font-semibold">{codigoNaoEncontrado}</span> não está no catálogo.
-                        Clique aqui (ou aperte Enter de novo) para cadastrar.
+                        Clique aqui (ou aperte Enter de novo) para cadastrar com o código já preenchido.
                       </span>
                     </span>
                     <span className="shrink-0 px-3 py-2 rounded-lg text-sm font-semibold text-white" style={{ background: 'var(--clr-primary)' }}>
-                      Cadastrar
+                      Cadastrar produto manualmente
                     </span>
                   </button>
                 </td>
